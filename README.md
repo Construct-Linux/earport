@@ -10,6 +10,9 @@ This is the fork CONSTRUCT ships. It follows upstream's `main` on the
 
 ## Changes from upstream
 
+- **The stem changes the track of what started last** (upstream #28). With
+  several players playing, any of them could take it; and a player already
+  playing when the service started was not known at all.
 - **GNOME Shell 51 only**: `metadata.json` lists 51, and the fallbacks for
   older shells are gone.
 - **Repository trimmed** to what the package is built from: no GitHub
