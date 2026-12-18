@@ -19,10 +19,7 @@ class NoiseControlButton extends St.Button {
             accessible_name: accessibleName,
             accessible_role: Atk.Role.TOGGLE_BUTTON,
             child: new St.BoxLayout({
-                /* GNOME 46 and 47 only have the legacy vertical property */
-                ...('orientation' in St.BoxLayout.prototype
-                    ? {orientation: Clutter.Orientation.VERTICAL}
-                    : {vertical: true}),
+                orientation: Clutter.Orientation.VERTICAL,
                 x_align: Clutter.ActorAlign.CENTER,
             }),
         });

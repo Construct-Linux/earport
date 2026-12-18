@@ -130,10 +130,7 @@ class EarPortToggle extends QuickSettings.QuickMenuToggle {
         });
 
         const batteryColumn = new St.BoxLayout({
-            /* GNOME 46 and 47 only have the legacy vertical property */
-            ...('orientation' in St.BoxLayout.prototype
-                ? {orientation: Clutter.Orientation.VERTICAL}
-                : {vertical: true}),
+            orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
         });
         batteryColumn.add_child(this._batteryBox);

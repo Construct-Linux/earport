@@ -104,10 +104,7 @@ export class ProximityCard {
 
         this._card = new St.BoxLayout({
             style_class: 'popup-menu-content earport-proximity-card',
-            /* GNOME 46 and 47 only have the legacy vertical property */
-            ...('orientation' in St.BoxLayout.prototype
-                ? {orientation: Clutter.Orientation.VERTICAL}
-                : {vertical: true}),
+            orientation: Clutter.Orientation.VERTICAL,
             reactive: true,
             accessible_role: Atk.Role.NOTIFICATION,
             opacity: 0,

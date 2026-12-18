@@ -26,13 +26,8 @@ const ICONS = [
     'audio-volume-overamplified-symbolic',
 ];
 
-/* GNOME 49 replaced show(monitorIndex, …) with show(icon, label, levels) */
 export function showOsd(icon, label, level, maxLevel) {
-    const manager = Main.osdWindowManager;
-    if (manager.showAll)
-        manager.showAll(icon, label, level, maxLevel);
-    else
-        manager.show(-1, icon, label, level, maxLevel);
+    Main.osdWindowManager.showAll(icon, label, level, maxLevel);
 }
 
 /* The stream's device name, as GNOME shows it. libgvc dereferences the active

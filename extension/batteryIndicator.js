@@ -25,10 +25,7 @@ class BatteryIndicator extends St.BoxLayout {
     constructor(type, label, gicon, chargingGicon) {
         super({
             style_class: 'earport-battery-indicator',
-            /* GNOME 46 and 47 only have the legacy vertical property */
-            ...('orientation' in St.BoxLayout.prototype
-                ? {orientation: Clutter.Orientation.VERTICAL}
-                : {vertical: true}),
+            orientation: Clutter.Orientation.VERTICAL,
             x_align: Clutter.ActorAlign.CENTER,
         });
 
