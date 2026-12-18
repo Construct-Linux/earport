@@ -13,6 +13,9 @@ This is the fork CONSTRUCT ships. It follows upstream's `main` on the
 - **The stem changes the track of what started last** (upstream #28). With
   several players playing, any of them could take it; and a player already
   playing when the service started was not known at all.
+- **Muted stays muted through a call** (part of upstream #25). Zoom closes and
+  reopens the microphone during a call; a microphone muted with the stem came
+  back open. It is now unmuted once nothing has recorded for 10 seconds.
 - **GNOME Shell 51 only**: `metadata.json` lists 51, and the fallbacks for
   older shells are gone.
 - **Repository trimmed** to what the package is built from: no GitHub
