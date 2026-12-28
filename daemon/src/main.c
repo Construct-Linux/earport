@@ -210,12 +210,14 @@ static void send_stem_presses(void);
 static void hd_mic_capture_changed(bool capturing, void *user_data)
 {
     (void)user_data;
+    if (app.stopping)
+        return;   /* The other modules are gone already */
     app.mic_capturing = capturing;
     if (!capturing)
         app.mic_capture_end_us = g_get_monotonic_time();
     tipi_set_recording(app.tipi, capturing);
-    if (!app.state.connected || app.stopping)
-        return;   /* The profile remembers, for the next connection */
+    if (!aap_link_is_ready(app.link))
+        return;   /* on_link_ready does it, the profile remembers */
 
     controls_mic_capture_changed(&app.controls, capturing);
     send_stem_presses();
@@ -312,6 +314,14 @@ static void on_link_packet(const AapParsedPacket *pkt, void *user_data)
         hd_mic_audio(app.hd_mic, &pkt->data.mic_audio);
         return;
     }
+    if (pkt->type == AAP_PKT_TYPE_HANDOVER_REQUEST) {
+        tipi_handover_requested(app.tipi, &pkt->data.handover_request);
+        return;
+    }
+    if (pkt->type == AAP_PKT_TYPE_MIC_WANTED) {
+        tipi_mic_wanted(app.tipi);
+        return;
+    }
     if (pkt->type == AAP_PKT_TYPE_STEM_PRESS && pkt->data.stem_press == AAP_STEM_PRESS_SINGLE) {
         bool muted;
         if (hd_mic_toggle_mute(app.hd_mic, &muted))
@@ -327,6 +337,9 @@ static void on_link_packet(const AapParsedPacket *pkt, void *user_data)
         sleep_pause_setting_changed(app.sleep_pause, pkt->data.control_setting.value[0] == 0x01);
 
     device_handle_packet(&app.device, pkt);
+
+    if (pkt->type == AAP_PKT_TYPE_CONV_AWARENESS)
+        controls_ca_announced(&app.controls, app.mic_capturing);
 
     if (pkt->type == AAP_PKT_TYPE_BATTERY) {
         publish_battery();
@@ -388,16 +401,20 @@ static void on_link_connected(const char *address, const char *name, void *user_
     /* Once announced: clients tell a reconnection by it */
     tipi_link_opened(app.tipi);
     relink_link_opened(app.relink);
-    controls_send_saved_settings(&app.controls, address);
-    if (app.config.stem_track_controls || app.recording)
-        send_stem_presses();
-    /* Before the source is back: a recording going on turns it off again */
-    controls_restore_ca(&app.controls);
     hd_mic_name_changed(NULL);
     hd_mic_set_connected(app.hd_mic, true);
     /* Not the case of these AirPods */
     if (!connected_are_watched())
         on_case_battery(-1, false, NULL);
+}
+
+static void on_link_ready(void *user_data)
+{
+    (void)user_data;
+    controls_send_saved_settings(&app.controls, app.state.device_address);
+    if (app.config.stem_track_controls || app.recording || app.mic_capturing)
+        send_stem_presses();
+    controls_ready(&app.controls, app.mic_capturing);
 }
 
 /* ============================================================================
@@ -556,6 +573,12 @@ static void tipi_relink(void *user_data)
     (void)user_data;
     /* Connected seconds ago: no need to let them settle */
     relink_start_now(app.relink, 1);
+}
+
+static bool tipi_playing(void *user_data)
+{
+    (void)user_data;
+    return app.media_control != NULL && media_control_is_playing(app.media_control);
 }
 
 static void on_airpods_disconnected(GObject *source, GAsyncResult *res, gpointer user_data)
@@ -920,6 +943,7 @@ int main(int argc, char *argv[])
         .reconnect = connect_airpods,
         .reconnecting = tipi_reconnecting,
         .relink = tipi_relink,
+        .playing = tipi_playing,
     };
     app.tipi = tipi_new(&tipi_callbacks, NULL);
     tipi_set_enabled(app.tipi, app.config.apple_handoff);
@@ -938,6 +962,7 @@ int main(int argc, char *argv[])
         .connected = on_link_connected,
         .disconnected = on_link_disconnected,
         .packet = on_link_packet,
+        .ready = on_link_ready,
     };
     app.link = aap_link_new(&link_callbacks, NULL);
     controls_init(&app.controls, &app.device, app.link, app.dbus_service);

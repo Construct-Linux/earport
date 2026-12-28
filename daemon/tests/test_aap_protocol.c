@@ -214,8 +214,15 @@ static void test_mic_audio(void)
         frames++;
     g_assert_cmpint(frames, ==, MIC_FIXTURE_FRAMES - 1);
 
-    g_assert_cmpint(aap_parse_packet(AAP_PKT_MIC_STOP, AAP_MIC_STOP_SIZE, &p), ==,
-                    AAP_PARSE_UNKNOWN_OPCODE);
+    /* An iPhone wanted the AirPods (2026-12-22), then their answer to our
+     * MIC_STOP */
+    const uint8_t wanted[] = { 0x04, 0x00, 0x04, 0x00, 0x58, 0x00, 0x00, 0x00,
+                               0x02, 0x00, 0x03, 0x01 };
+    const uint8_t stopped[] = { 0x04, 0x00, 0x04, 0x00, 0x58, 0x00, 0x00, 0x00,
+                                0x02, 0x00, 0x04, 0x01 };
+    g_assert_cmpint(PARSE(wanted, &p), ==, AAP_PARSE_OK);
+    g_assert_cmpint(p.type, ==, AAP_PKT_TYPE_MIC_WANTED);
+    g_assert_cmpint(PARSE(stopped, &p), ==, AAP_PARSE_UNKNOWN_OPCODE);
 }
 
 /* Stem presses, once reported in place of the AirPods' own action:
@@ -426,6 +433,8 @@ static void test_audio_source(void)
                               0x55, 0x44, 0x33, 0x22, 0x11, 0x00, 0x02 };
     const uint8_t none[] = { 0x04, 0x00, 0x04, 0x00, 0x0E, 0x00,
                              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    const uint8_t mic[] = { 0x04, 0x00, 0x04, 0x00, 0x0E, 0x00,
+                            0x55, 0x44, 0x33, 0x22, 0x11, 0x00, 0x20 };
     const uint8_t bad_type[] = { 0x04, 0x00, 0x04, 0x00, 0x0E, 0x00,
                                  0x55, 0x44, 0x33, 0x22, 0x11, 0x00, 0x07 };
 
@@ -437,6 +446,11 @@ static void test_audio_source(void)
     g_assert_cmpint(aap_parse_packet(none, sizeof(none), &pkt), ==, AAP_PARSE_OK);
     g_assert_cmpint(pkt.data.audio_source.type, ==, AAP_AUDIO_SOURCE_NONE);
     g_assert_cmpstr(pkt.data.audio_source.address, ==, "");
+
+    /* The HD microphone streaming to this host */
+    g_assert_cmpint(aap_parse_packet(mic, sizeof(mic), &pkt), ==, AAP_PARSE_OK);
+    g_assert_cmpint(pkt.data.audio_source.type, ==, AAP_AUDIO_SOURCE_MIC);
+    g_assert_cmpstr(pkt.data.audio_source.address, ==, "00:11:22:33:44:55");
 
     g_assert_cmpint(aap_parse_packet(bad_type, sizeof(bad_type), &pkt), ==, AAP_PARSE_MALFORMED);
     g_assert_cmpint(aap_parse_packet(media, 10, &pkt), ==, AAP_PARSE_INCOMPLETE);
@@ -480,6 +494,49 @@ static void test_priority_list(void)
     const char *trailing[] = { "11:22:33:44:55:66x" };
     g_assert_cmpuint(aap_build_priority_list(trailing, 1, packet), ==, 0);
     g_assert_cmpuint(aap_build_priority_list(addresses, 3, packet), ==, 0);
+}
+
+/* A Mac recording while an iPhone asks for the AirPods (captured on
+ * 2026-12-22, addresses replaced) */
+static void test_relay(void)
+{
+    static const uint8_t state[] =
+        "\x04\x00\x04\x00\x10\x00\x66\x55\x44\x33\x22\x11\x82\x00\x01\xE5"
+        "\x4A" "playingApp" "\x5A" "com.apple.QuickTimePlayerX"
+        "\x52" "hostStreamingState" "\x43" "YES"
+        "\x49" "btAddress" "\x51" "AA:BB:CC:DD:EE:FF" "\x46" "btName" "\x43" "Mac"
+        "\x58" "otherDeviceAudioCategory" "\x31\xF5\x01";
+    uint8_t packet[AAP_RELAY_MAX_SIZE];
+    size_t len = aap_build_relay_state("11:22:33:44:55:66", "AA:BB:CC:DD:EE:FF", true, packet);
+    g_assert_cmpmem(packet, len, state, sizeof(state) - 1);
+    len = aap_build_relay_state("11:22:33:44:55:66", "AA:BB:CC:DD:EE:FF", false, packet);
+    g_assert_cmpuint(packet[12], ==, 0x68);
+    g_assert_cmpuint(len, ==, 14 + 0x68);
+    g_assert_cmpuint(aap_build_relay_state("", "AA:BB:CC:DD:EE:FF", true, packet), ==, 0);
+    g_assert_cmpuint(aap_build_relay_state("11:22:33:44:55:66", "", true, packet), ==, 0);
+
+    static const uint8_t request[] =
+        "\x04\x00\x04\x00\x11\x00\x66\x55\x44\x33\x22\x11\x4D\x00\x01\xE3"
+        "\x59" "audioRoutingHijackRequest" "\x01" "\x51" "audioRoutingScore" "\x31\x2D\x01"
+        "\x55" "audioRoutingRequestID" "\x32\x01\x00\x77\x28";
+    AapParsedPacket p;
+    g_assert_cmpint(aap_parse_packet(request, sizeof(request) - 1, &p), ==, AAP_PARSE_OK);
+    g_assert_cmpint(p.type, ==, AAP_PKT_TYPE_HANDOVER_REQUEST);
+    g_assert_cmpstr(p.data.handover_request.address, ==, "11:22:33:44:55:66");
+    g_assert_cmpuint(p.data.handover_request.score, ==, 301);
+
+    static const uint8_t answer[] =
+        "\x04\x00\x04\x00\x10\x00\x66\x55\x44\x33\x22\x11\x46\x00\x01\xE3"
+        "\x4B" "remotescore" "\x31\xF5\x01"
+        "\x55" "audioRoutingRequestID" "\x32\x01\x00\x77\x28"
+        "\x58" "audioRoutingHijackAnswer" "\x0B";
+    len = aap_build_relay_answer(&p.data.handover_request, true, AAP_HANDOVER_REFUSED, packet);
+    g_assert_cmpmem(packet, len, answer, sizeof(answer) - 1);
+
+    /* Cut short, wherever, or another message: never a request */
+    for (size_t cut = 0; cut < sizeof(request) - 1; cut++)
+        g_assert_cmpint(aap_parse_packet(request, cut, &p), !=, AAP_PARSE_OK);
+    g_assert_cmpint(aap_parse_packet(state, sizeof(state) - 1, &p), !=, AAP_PARSE_OK);
 }
 
 static void test_unhandled_packets(void)
@@ -607,6 +664,7 @@ int main(int argc, char *argv[])
     g_test_add_func("/aap/audio-source", test_audio_source);
     g_test_add_func("/aap/smart-routing", test_smart_routing);
     g_test_add_func("/aap/priority-list", test_priority_list);
+    g_test_add_func("/aap/relay", test_relay);
     g_test_add_func("/aap/unhandled", test_unhandled_packets);
     g_test_add_func("/aap/build-commands", test_build_commands);
     g_test_add_func("/aap/mic-audio", test_mic_audio);
